@@ -1,4 +1,28 @@
 <?php
+session_start();
+if (isset($_GET["cikis"])) {
+    session_destroy();
+    header("Location: index.php");
+    exit;
+}
+
+// Fiyata göre kabarcık sıralama ($artan = false ise pahalıdan ucuza)
+function kabarcik_sirala($dizi, $artan = true) {
+    $n = count($dizi);
+    for ($i = 0; $i < $n - 1; $i++) {
+        $degisti = false;
+        for ($j = 0; $j < $n - 1 - $i; $j++) {
+            $fark = (float)$dizi[$j]["fiyat"] <=> (float)$dizi[$j + 1]["fiyat"];
+            if ($artan ? $fark > 0 : $fark < 0) {
+                [$dizi[$j], $dizi[$j + 1]] = [$dizi[$j + 1], $dizi[$j]];
+                $degisti = true;
+            }
+        }
+        if (!$degisti) break;
+    }
+    return $dizi;
+}
+
 function temizle_kullanici_adi($s) {
     $s = strip_tags(trim($s));
     // Yalnızca harf, rakam ve alt çizgi kalsın
@@ -30,6 +54,13 @@ function e($s) {
     return htmlspecialchars($s, ENT_QUOTES, "UTF-8");
 }
 
+$conn = new mysqli("localhost", "azr237cercomtr_username01a", "ŞİFRE", "azr237cercomtr_site1");
+$conn->set_charset("utf8mb4");
+
+if ($conn->connect_error) {
+    die("Veritabani baglanti hatasi: " . $conn->connect_error);
+}
+
 $kullanici = $eposta = $mesaj = "";
 $hatalar = [];
 $puan = null;
@@ -50,19 +81,53 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $hatalar[] = "Şifre en az 8 karakter olmalı; büyük harf, küçük harf, rakam ve özel karakter içermeli.";
     }
     if (!$hatalar) {
+        $sorgu = $conn->prepare("SELECT id FROM kullanicilar WHERE kullanici_adi = ?");
+        $sorgu->bind_param("s", $kullanici);
+        $sorgu->execute();
+        $sorgu->store_result();
+        if ($sorgu->num_rows > 0) {
+            $hatalar[] = "Bu kullanıcı adı alınmış.";
+        }
+    }
+    if (!$hatalar) {
+        $ozet = password_hash($sifre, PASSWORD_DEFAULT);
+        $ekle = $conn->prepare("INSERT INTO kullanicilar (kullanici_adi, eposta, sifre) VALUES (?, ?, ?)");
+        $ekle->bind_param("sss", $kullanici, $eposta, $ozet);
+        $ekle->execute();
         $mesaj = "Hoş geldin, $kullanici! Kayıt e-postan: " . eposta_maskele($eposta);
+        $_SESSION["mesaj"] = $mesaj;
     }
 }
 
-$conn = new mysqli("localhost", "azr237cercomtr_username01a", "SIFRE", "azr237cercomtr_site1");
-$conn->set_charset("utf8mb4");
+$mesaj = $_SESSION["mesaj"] ?? $mesaj;
 
-if ($conn->connect_error) {
-    die("Veritabani baglanti hatasi: " . $conn->connect_error);
+// Arama
+$ara = trim((string)($_GET["ara"] ?? ""));
+$sirala = (string)($_GET["sirala"] ?? "");
+$sql = "SELECT * FROM arabalar";
+if ($ara !== "") {
+    $aranan = $conn->real_escape_string(addcslashes($ara, "%_\\"));
+    $sql .= " WHERE CONCAT(marka, ' ', model) LIKE '%$aranan%'";
 }
+$sql .= " ORDER BY id DESC";
+$arabalar = $conn->query($sql)->fetch_all(MYSQLI_ASSOC);
 
-$sql = "SELECT * FROM arabalar ORDER BY id DESC";
-$result = $conn->query($sql);
+// Sıralama
+$karsilastirma = "";
+if ($sirala === "ucuz" || $sirala === "pahali") {
+    $artan = $sirala === "ucuz";
+    $yerlesik = $arabalar;
+    usort($yerlesik, function ($a, $b) use ($artan) {
+        $fark = (float)$a["fiyat"] <=> (float)$b["fiyat"];
+        return $artan ? $fark : -$fark;
+    });
+    $arabalar = kabarcik_sirala($arabalar, $artan);
+    $karsilastirma = $arabalar === $yerlesik
+        ? "kabarcik_sirala ve usort aynı sonucu verdi."
+        : "kabarcik_sirala ve usort farklı sonuç verdi.";
+} elseif ($sirala === "yeni") {
+    usort($arabalar, fn($a, $b) => $b["yil"] <=> $a["yil"]);
+}
 ?>
 <!DOCTYPE html>
 <html lang="tr">
@@ -191,6 +256,8 @@ $result = $conn->query($sql);
         .kayit button { background: #e63946; color: white; border: 0; padding: 12px 18px; border-radius: 6px; cursor: pointer; }
         .hata { color: #b42318; }
         .basari { color: #137333; }
+        .arama { display: flex; flex-wrap: wrap; gap: 10px; }
+        .arama input, .arama select, .arama button { padding: 10px; }
     </style>
 </head>
 
@@ -223,23 +290,45 @@ $result = $conn->query($sql);
         <button type="submit">Kayıt ol</button>
     </form>
 
-    <?php if ($puan !== null): ?>
-        <p>Şifre gücü: <strong><?= sifre_seviyesi($puan) ?></strong> (<?= $puan ?>/5)</p>
-    <?php endif; ?>
+    <p>Şifre gücü: <strong id="guc">
+        <?= $puan !== null ? sifre_seviyesi($puan) . " ($puan/5)" : "-" ?>
+    </strong></p>
+
+    <script>
+        // PHP'deki sifre_puani ile aynı kurallar, yazarken çalışır
+        document.querySelector('input[name="sifre"]').addEventListener('input', function () {
+            const s = this.value;
+            const puan = [[...s].length >= 8, /\p{Lu}/u.test(s), /\p{Ll}/u.test(s),
+                /[0-9]/.test(s), /[^\p{L}\p{N}\s]/u.test(s)].filter(Boolean).length;
+            const seviye = puan <= 2 ? "Zayıf" : puan <= 4 ? "Orta" : "Güçlü";
+            document.getElementById("guc").textContent = s ? seviye + " (" + puan + "/5)" : "-";
+        });
+    </script>
 
 </section>
 
 <?php else: ?>
 
 <div class="container">
-    <p class="basari"><?= e($mesaj) ?></p>
-    <p>Şifre gücü: <strong><?= sifre_seviyesi($puan) ?></strong> (<?= $puan ?>/5)</p>
+    <p class="basari"><?= e($mesaj) ?> <a href="?cikis=1">Çıkış yap</a></p>
     <h2>Satılık Arabalar</h2>
 
-    <div class="arabalar">
-        <?php if ($result && $result->num_rows > 0): ?>
+    <form method="get" class="arama">
+        <input type="search" name="ara" value="<?= e($ara) ?>" placeholder="Marka veya model ara">
+        <select name="sirala">
+            <option value="">En son eklenen</option>
+            <option value="ucuz" <?= $sirala === "ucuz" ? "selected" : "" ?>>Fiyat: ucuzdan pahalıya</option>
+            <option value="pahali" <?= $sirala === "pahali" ? "selected" : "" ?>>Fiyat: pahalıdan ucuza</option>
+            <option value="yeni" <?= $sirala === "yeni" ? "selected" : "" ?>>Model yılı: yeniden eskiye</option>
+        </select>
+        <button type="submit">Uygula</button>
+    </form>
+    <p><?= e($karsilastirma) ?></p>
 
-            <?php while ($araba = $result->fetch_assoc()): ?>
+    <div class="arabalar">
+        <?php if ($arabalar): ?>
+
+            <?php foreach ($arabalar as $araba): ?>
 
                 <div class="araba">
 
@@ -267,6 +356,9 @@ $result = $conn->query($sql);
                     }
 
                     $resimYolu = "resimler/" . basename($resimDosyasi);
+                    if (!file_exists(__DIR__ . "/" . $resimYolu)) {
+                        $resimYolu = "images/" . basename($resimDosyasi);
+                    }
                     ?>
 
                     <?php if (
@@ -301,10 +393,10 @@ $result = $conn->query($sql);
 
                 </div>
 
-            <?php endwhile; ?>
+            <?php endforeach; ?>
 
         <?php else: ?>
-            <p>Henüz galeride araba bulunmuyor.</p>
+            <p>Araba bulunamadı.</p>
         <?php endif; ?>
     </div>
 </div>
@@ -322,6 +414,3 @@ $result = $conn->query($sql);
 $conn->close();
 ?>
 ```
-<?php
-$conn->close();
-?>
