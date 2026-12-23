@@ -201,7 +201,39 @@ $result = $conn->query($sql);
     <a class="ekle" href="ekle.php">+ Araba Ekle</a>
 </header>
 
+<?php if (!$mesaj): ?>
+
+<section class="kayit" id="kayit">
+    <h2>Kayıt Ol</h2>
+
+    <?php foreach ($hatalar as $hata): ?>
+        <p class="hata"><?= e($hata) ?></p>
+    <?php endforeach; ?>
+
+    <form method="post" action="#kayit">
+        <label>Kullanıcı adı
+            <input type="text" name="kullanici" value="<?= e($kullanici) ?>" required>
+        </label>
+        <label>E-posta
+            <input type="text" name="eposta" value="<?= e($eposta) ?>" required>
+        </label>
+        <label>Şifre
+            <input type="password" name="sifre" required>
+        </label>
+        <button type="submit">Kayıt ol</button>
+    </form>
+
+    <?php if ($puan !== null): ?>
+        <p>Şifre gücü: <strong><?= sifre_seviyesi($puan) ?></strong> (<?= $puan ?>/5)</p>
+    <?php endif; ?>
+
+</section>
+
+<?php else: ?>
+
 <div class="container">
+    <p class="basari"><?= e($mesaj) ?></p>
+    <p>Şifre gücü: <strong><?= sifre_seviyesi($puan) ?></strong> (<?= $puan ?>/5)</p>
     <h2>Satılık Arabalar</h2>
 
     <div class="arabalar">
@@ -277,35 +309,7 @@ $result = $conn->query($sql);
     </div>
 </div>
 
-<section class="kayit" id="kayit">
-    <h2>Kayıt Ol</h2>
-
-    <?php if ($mesaj): ?>
-        <p class="basari"><?= e($mesaj) ?></p>
-    <?php endif; ?>
-
-    <?php foreach ($hatalar as $hata): ?>
-        <p class="hata"><?= e($hata) ?></p>
-    <?php endforeach; ?>
-
-    <form method="post" action="#kayit">
-        <label>Kullanıcı adı
-            <input type="text" name="kullanici" value="<?= e($kullanici) ?>" required>
-        </label>
-        <label>E-posta
-            <input type="text" name="eposta" value="<?= e($eposta) ?>" required>
-        </label>
-        <label>Şifre
-            <input type="password" name="sifre" required>
-        </label>
-        <button type="submit">Kayıt ol</button>
-    </form>
-
-    <?php if ($puan !== null): ?>
-        <p>Şifre gücü: <strong><?= sifre_seviyesi($puan) ?></strong> (<?= $puan ?>/5)</p>
-    <?php endif; ?>
-
-</section>
+<?php endif; ?>
 
 <footer>
     Araba Galerisi - PHP ve MySQL Ödevi
@@ -314,6 +318,10 @@ $result = $conn->query($sql);
 </body>
 </html>
 
+<?php
+$conn->close();
+?>
+```
 <?php
 $conn->close();
 ?>
