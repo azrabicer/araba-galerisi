@@ -1,5 +1,60 @@
 <?php
-$conn = new mysqli("localhost", "azr237cercomtr_username01a", "Azrairem.131640", "azr237cercomtr_site1");
+function temizle_kullanici_adi($s) {
+    $s = strip_tags(trim($s));
+    // Yalnızca harf, rakam ve alt çizgi kalsın
+    return preg_replace('/[^\p{L}\p{N}_]/u', '', $s) ?? '';
+}
+
+function sifre_puani($s) {
+    $puan = 0;
+    if (preg_match('/.{8,}/u', $s)) $puan++;           // uzunluk
+    if (preg_match('/\p{Lu}/u', $s)) $puan++;          // büyük harf
+    if (preg_match('/\p{Ll}/u', $s)) $puan++;          // küçük harf
+    if (preg_match('/\d/', $s)) $puan++;               // rakam
+    if (preg_match('/[^\p{L}\p{N}\s]/u', $s)) $puan++; // özel karakter
+    return $puan;
+}
+
+function sifre_seviyesi($puan) {
+    if ($puan <= 2) return "Zayıf";
+    if ($puan <= 4) return "Orta";
+    return "Güçlü";
+}
+
+function eposta_maskele($eposta) {
+    [$ad, $alan] = explode("@", $eposta, 2);
+    return substr($ad, 0, min(2, strlen($ad) - 1)) . "***@" . $alan;
+}
+
+function e($s) {
+    return htmlspecialchars($s, ENT_QUOTES, "UTF-8");
+}
+
+$kullanici = $eposta = $mesaj = "";
+$hatalar = [];
+$puan = null;
+
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $kullanici = temizle_kullanici_adi((string)($_POST["kullanici"] ?? ""));
+    $eposta = trim((string)($_POST["eposta"] ?? ""));
+    $sifre = (string)($_POST["sifre"] ?? "");
+    $puan = sifre_puani($sifre);
+
+    if (!preg_match('/^.{3,20}$/u', $kullanici)) {
+        $hatalar[] = "Kullanıcı adı 3-20 karakter olmalı (harf, rakam, alt çizgi).";
+    }
+    if (!filter_var($eposta, FILTER_VALIDATE_EMAIL)) {
+        $hatalar[] = "Geçerli bir e-posta adresi yazın.";
+    }
+    if ($puan < 5) {
+        $hatalar[] = "Şifre en az 8 karakter olmalı; büyük harf, küçük harf, rakam ve özel karakter içermeli.";
+    }
+    if (!$hatalar) {
+        $mesaj = "Hoş geldin, $kullanici! Kayıt e-postan: " . eposta_maskele($eposta);
+    }
+}
+
+$conn = new mysqli("localhost", "azr237cercomtr_username01a", "SIFRE", "azr237cercomtr_site1");
 $conn->set_charset("utf8mb4");
 
 if ($conn->connect_error) {
@@ -130,6 +185,12 @@ $result = $conn->query($sql);
                 padding: 22px 5%;
             }
         }
+        .kayit { max-width: 420px; margin: 35px auto; padding: 24px; background: white; border-radius: 10px; }
+        .kayit label { display: block; margin-bottom: 14px; }
+        .kayit input { width: 100%; padding: 10px; margin-top: 5px; }
+        .kayit button { background: #e63946; color: white; border: 0; padding: 12px 18px; border-radius: 6px; cursor: pointer; }
+        .hata { color: #b42318; }
+        .basari { color: #137333; }
     </style>
 </head>
 
@@ -215,6 +276,36 @@ $result = $conn->query($sql);
         <?php endif; ?>
     </div>
 </div>
+
+<section class="kayit" id="kayit">
+    <h2>Kayıt Ol</h2>
+
+    <?php if ($mesaj): ?>
+        <p class="basari"><?= e($mesaj) ?></p>
+    <?php endif; ?>
+
+    <?php foreach ($hatalar as $hata): ?>
+        <p class="hata"><?= e($hata) ?></p>
+    <?php endforeach; ?>
+
+    <form method="post" action="#kayit">
+        <label>Kullanıcı adı
+            <input type="text" name="kullanici" value="<?= e($kullanici) ?>" required>
+        </label>
+        <label>E-posta
+            <input type="text" name="eposta" value="<?= e($eposta) ?>" required>
+        </label>
+        <label>Şifre
+            <input type="password" name="sifre" required>
+        </label>
+        <button type="submit">Kayıt ol</button>
+    </form>
+
+    <?php if ($puan !== null): ?>
+        <p>Şifre gücü: <strong><?= sifre_seviyesi($puan) ?></strong> (<?= $puan ?>/5)</p>
+    <?php endif; ?>
+
+</section>
 
 <footer>
     Araba Galerisi - PHP ve MySQL Ödevi
